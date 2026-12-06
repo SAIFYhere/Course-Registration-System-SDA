@@ -9,6 +9,14 @@ public class CourseRegistrationApp extends JFrame {
     private RegistrationSystem system = new RegistrationSystem();
     private DefaultTableModel tableModel;
     private JTable sectionTable;
+    private JTabbedPane tabs;
+
+    // Top Role Login Controls
+    private JComboBox<String> cmbRole = new JComboBox<String>(new String[]{"Student", "Advisor", "Registrar"});
+    private JTextField txtLoginId = new JTextField("25P-0690", 10);
+    private JLabel lblActiveUser = new JLabel("Status: Not Logged In");
+    private Student loggedInStudent = null;
+    private String loggedInRole = "NONE";
 
     // Registrar CRUD text fields (Sections & Subjects)
     private JTextField txtId = new JTextField(7);
@@ -26,28 +34,30 @@ public class CourseRegistrationApp extends JFrame {
     private JTextField txtStuCompleted = new JTextField("CS1002", 12);
 
     // Student & Advisor controls
-    private JComboBox<Student> cmbStudent = new JComboBox<Student>();
+    private JLabel lblLoggedStudent = new JLabel("Logged-in Student: None");
     private JComboBox<Student> cmbAdvisorStudent = new JComboBox<Student>();
     private JLabel lblPlanStatus = new JLabel("Study Plan Status: PENDING");
     private JTextArea txtOutput = new JTextArea(6, 50);
 
     public CourseRegistrationApp() {
         setTitle("Online Course Registration System - Scenario 1");
-        setSize(950, 620);
+        setSize(960, 650);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setLocationRelativeTo(null);
         setLayout(new BorderLayout(8, 8));
 
         loadSampleData();
 
-        // Top Table (READ Sections & Subjects)
+        // --- TOP BAR: ROLE SELECTOR & ID LOGIN ---
+        add(createLoginBar(), BorderLayout.NORTH);
+
+        // --- CENTER: COURSE CATALOGUE TABLE (READ) ---
         String[] columns = {"Section ID", "Code", "Title", "Prereq", "Time Slot", "Enrolled/Limit", "Waitlist", "Deadline"};
         tableModel = new DefaultTableModel(columns, 0);
         sectionTable = new JTable(tableModel);
         sectionTable.setRowHeight(24);
         add(new JScrollPane(sectionTable), BorderLayout.CENTER);
 
-        // Click a table row to fill Registrar text boxes automatically
         sectionTable.addMouseListener(new MouseAdapter() {
             public void mouseClicked(MouseEvent e) {
                 int row = sectionTable.getSelectedRow();
@@ -64,16 +74,125 @@ public class CourseRegistrationApp extends JFrame {
             }
         });
 
-        // Bottom Tabs
-        JTabbedPane tabs = new JTabbedPane();
-        tabs.addTab("1. Registrar (Sections & Subjects CRUD)", createRegistrarPanel());
+        // --- BOTTOM: ROLE-RESTRICTED TABS ---
+        tabs = new JTabbedPane();
+        tabs.addTab("1. Registrar (Sections CRUD)", createRegistrarPanel());
         tabs.addTab("2. Student (Register / Drop)", createStudentPanel());
         tabs.addTab("3. Advisor (Approve Plan)", createAdvisorPanel());
-        tabs.addTab("4. Manage Students (Add / Remove)", createManageStudentsPanel());
+        tabs.addTab("4. Registrar (Manage Students)", createManageStudentsPanel());
         add(tabs, BorderLayout.SOUTH);
 
+        // Lock all tabs initially until valid login
+        applyRolePermissions();
         refreshTable();
         refreshStudentDropdowns();
+    }
+
+    private JPanel createLoginBar() {
+        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 6));
+        bar.setBorder(BorderFactory.createTitledBorder("Role-Based Login (Student IDs: 25P-0690, 25P-0712 | Advisor: ADV-01 | Registrar: REG-01)"));
+
+        JButton btnLogin = new JButton("Login");
+        JButton btnLogout = new JButton("Logout");
+
+        // Auto-fill hint ID when role dropdown changes
+        cmbRole.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                String selected = cmbRole.getSelectedItem().toString();
+                if (selected.equals("Student")) txtLoginId.setText("25P-0690");
+                else if (selected.equals("Advisor")) txtLoginId.setText("ADV-01");
+                else if (selected.equals("Registrar")) txtLoginId.setText("REG-01");
+            }
+        });
+
+        btnLogin.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                handleLogin();
+            }
+        });
+
+        btnLogout.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                loggedInStudent = null;
+                loggedInRole = "NONE";
+                lblActiveUser.setText("Status: Logged Out");
+                lblLoggedStudent.setText("Logged-in Student: None");
+                applyRolePermissions();
+            }
+        });
+
+        bar.add(new JLabel("Select Role:"));
+        bar.add(cmbRole);
+        bar.add(new JLabel("User ID:"));
+        bar.add(txtLoginId);
+        bar.add(btnLogin);
+        bar.add(btnLogout);
+        bar.add(lblActiveUser);
+        return bar;
+    }
+
+    private void handleLogin() {
+        String selectedRole = cmbRole.getSelectedItem().toString();
+        String enteredId = txtLoginId.getText().trim();
+
+        if (enteredId.equals("")) {
+            JOptionPane.showMessageDialog(this, "Please enter a User ID to login.");
+            return;
+        }
+
+        if (selectedRole.equals("Student")) {
+            Student st = system.authenticateStudent(enteredId);
+            if (st == null) {
+                JOptionPane.showMessageDialog(this,
+                        "Access Denied! Student ID '" + enteredId + "' is not registered in the university.",
+                        "Login Failed", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+            loggedInStudent = st;
+            loggedInRole = "Student";
+            lblActiveUser.setText("Logged in as STUDENT: " + st.getName() + " (" + st.getUserId() + ")");
+            lblLoggedStudent.setText("Active Student: " + st.getUserId() + " - " + st.getName());
+            applyRolePermissions();
+            tabs.setSelectedIndex(1); // Open Student Tab
+
+        } else if (selectedRole.equals("Advisor")) {
+            if (!system.authenticateAdvisor(enteredId)) {
+                JOptionPane.showMessageDialog(this,
+                        "Access Denied! '" + enteredId + "' is not a valid Advisor ID. Students cannot access Advisor tools.",
+                        "Unauthorized Role", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+            loggedInStudent = null;
+            loggedInRole = "Advisor";
+            lblActiveUser.setText("Logged in as ADVISOR (" + enteredId.toUpperCase() + ")");
+            applyRolePermissions();
+            tabs.setSelectedIndex(2); // Open Advisor Tab
+
+        } else if (selectedRole.equals("Registrar")) {
+            if (!system.authenticateRegistrar(enteredId)) {
+                JOptionPane.showMessageDialog(this,
+                        "Access Denied! '" + enteredId + "' is not a valid Registrar ID. Students cannot access Registrar tools.",
+                        "Unauthorized Role", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+            loggedInStudent = null;
+            loggedInRole = "Registrar";
+            lblActiveUser.setText("Logged in as REGISTRAR (" + enteredId.toUpperCase() + ")");
+            applyRolePermissions();
+            tabs.setSelectedIndex(0); // Open Registrar Tab
+        }
+    }
+
+    // Locks all unauthorized tabs so a Student can NEVER open Advisor or Registrar tabs
+    private void applyRolePermissions() {
+        boolean isRegistrar = loggedInRole.equals("Registrar");
+        boolean isStudent = loggedInRole.equals("Student");
+        boolean isAdvisor = loggedInRole.equals("Advisor");
+
+        tabs.setEnabledAt(0, isRegistrar); // Tab 1: Registrar Sections CRUD
+        tabs.setEnabledAt(1, isStudent);   // Tab 2: Student Register / Drop
+        tabs.setEnabledAt(2, isAdvisor);   // Tab 3: Advisor Approve Plan
+        tabs.setEnabledAt(3, isRegistrar); // Tab 4: Registrar Manage Students
     }
 
     // --- TAB 1: REGISTRAR (CREATE, READ, UPDATE, DELETE SECTIONS & SUBJECTS) ---
@@ -128,8 +247,7 @@ public class CourseRegistrationApp extends JFrame {
     private JPanel createStudentPanel() {
         JPanel panel = new JPanel(new BorderLayout(5, 5));
         JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        top.add(new JLabel("Select Student:"));
-        top.add(cmbStudent);
+        top.add(lblLoggedStudent);
 
         JButton btnRegister = new JButton("Register in Selected");
         JButton btnDrop = new JButton("Drop Selected");
@@ -137,40 +255,48 @@ public class CourseRegistrationApp extends JFrame {
 
         btnRegister.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
+                if (loggedInStudent == null) {
+                    JOptionPane.showMessageDialog(null, "Please login as a valid Student first.");
+                    return;
+                }
                 int row = sectionTable.getSelectedRow();
                 if (row < 0) {
                     JOptionPane.showMessageDialog(null, "Please select a section row in the table first.");
                     return;
                 }
                 String secId = tableModel.getValueAt(row, 0).toString();
-                Student st = (Student) cmbStudent.getSelectedItem();
-                String msg = system.registerStudent(st, secId);
-                txtOutput.append("[" + st.getName() + "] " + msg + "\n");
+                String msg = system.registerStudent(loggedInStudent, secId);
+                txtOutput.append("[" + loggedInStudent.getName() + "] " + msg + "\n");
                 refreshTable();
             }
         });
 
         btnDrop.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
+                if (loggedInStudent == null) {
+                    JOptionPane.showMessageDialog(null, "Please login as a valid Student first.");
+                    return;
+                }
                 int row = sectionTable.getSelectedRow();
                 if (row < 0) {
                     JOptionPane.showMessageDialog(null, "Please select a section row in the table first.");
                     return;
                 }
                 String secId = tableModel.getValueAt(row, 0).toString();
-                Student st = (Student) cmbStudent.getSelectedItem();
-                String msg = system.dropCourse(st, secId);
-                txtOutput.append("[" + st.getName() + "] " + msg + "\n");
+                String msg = system.dropCourse(loggedInStudent, secId);
+                txtOutput.append("[" + loggedInStudent.getName() + "] " + msg + "\n");
                 refreshTable();
             }
         });
 
         btnSlip.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
-                Student st = (Student) cmbStudent.getSelectedItem();
-                if (st == null) return;
-                String slip = system.getRegistrationSlip(st);
-                String fileName = "RegistrationSlip_" + st.getUserId() + ".txt";
+                if (loggedInStudent == null) {
+                    JOptionPane.showMessageDialog(null, "Please login as a valid Student first.");
+                    return;
+                }
+                String slip = system.getRegistrationSlip(loggedInStudent);
+                String fileName = "RegistrationSlip_" + loggedInStudent.getUserId() + ".txt";
                 try {
                     FileWriter fw = new FileWriter(fileName);
                     fw.write(slip);
@@ -228,7 +354,7 @@ public class CourseRegistrationApp extends JFrame {
         return panel;
     }
 
-    // --- TAB 4: ADD OR REMOVE STUDENTS DIRECTLY IN GUI ---
+    // --- TAB 4: REGISTRAR MANAGES STUDENTS ---
     private JPanel createManageStudentsPanel() {
         JPanel panel = new JPanel(new GridLayout(3, 1, 4, 4));
 
@@ -306,15 +432,13 @@ public class CourseRegistrationApp extends JFrame {
         txtStuId.setText("");
         txtStuName.setText("");
         txtStuEmail.setText("");
-        JOptionPane.showMessageDialog(this, "Student " + name + " added! You can now select them in Tab 2 & Tab 3.");
+        JOptionPane.showMessageDialog(this, "Student " + name + " (" + id + ") added! They can now log in using ID " + id + ".");
     }
 
     private void refreshStudentDropdowns() {
-        cmbStudent.removeAllItems();
         cmbAdvisorStudent.removeAllItems();
         ArrayList<Student> list = system.getAllStudents();
         for (int i = 0; i < list.size(); i++) {
-            cmbStudent.addItem(list.get(i));
             cmbAdvisorStudent.addItem(list.get(i));
         }
     }
@@ -450,7 +574,7 @@ public class CourseRegistrationApp extends JFrame {
         Student s1 = new Student("25P-0690", "Saifullah", "saifullah@nu.edu.pk");
         s1.addCompletedCourse("CS1002");
 
-        Student s2 = new Student("25P-0660", "Naqeebullah", "naqeebullah@nu.edu.pk");
+        Student s2 = new Student("25P-0712", "Ali Khan", "ali@nu.edu.pk");
         s2.addCompletedCourse("CS1002");
         s2.addCompletedCourse("CS2001");
 
@@ -459,9 +583,7 @@ public class CourseRegistrationApp extends JFrame {
     }
 
     public static void main(String[] args) {
-        // Fixes small UI on Ubuntu HiDPI screens automatically
         System.setProperty("sun.java2d.uiScale", "2");
-
         CourseRegistrationApp app = new CourseRegistrationApp();
         app.setVisible(true);
     }

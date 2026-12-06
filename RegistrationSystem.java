@@ -1,9 +1,11 @@
 import java.util.ArrayList;
 
-// Business Logic + CRUD Storage for Sections, Students, and Registrations
+// Business Logic + CRUD Storage + Role Login Verification
 public class RegistrationSystem {
     private ArrayList<Section> sections = new ArrayList<Section>();
     private ArrayList<Student> students = new ArrayList<Student>();
+    private ArrayList<String> advisorIds = new ArrayList<String>();
+    private ArrayList<String> registrarIds = new ArrayList<String>();
     private ArrayList<Registration> registrations = new ArrayList<Registration>();
     private ArrayList<EnrollmentRule> rules = new ArrayList<EnrollmentRule>();
     private int regCounter = 100;
@@ -13,6 +15,39 @@ public class RegistrationSystem {
         // Plug in OCP validation rules
         rules.add(new PrerequisiteRule());
         rules.add(new ClashRule());
+
+        // Authorized university Advisor and Registrar IDs
+        advisorIds.add("ADV-01");
+        advisorIds.add("ADV-02");
+        registrarIds.add("REG-01");
+    }
+
+    // --- ROLE AUTHENTICATION ---
+    public Student authenticateStudent(String studentId) {
+        for (int i = 0; i < students.size(); i++) {
+            if (students.get(i).getUserId().equalsIgnoreCase(studentId.trim())) {
+                return students.get(i);
+            }
+        }
+        return null; // Not found in university records
+    }
+
+    public boolean authenticateAdvisor(String advisorId) {
+        for (int i = 0; i < advisorIds.size(); i++) {
+            if (advisorIds.get(i).equalsIgnoreCase(advisorId.trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean authenticateRegistrar(String registrarId) {
+        for (int i = 0; i < registrarIds.size(); i++) {
+            if (registrarIds.get(i).equalsIgnoreCase(registrarId.trim())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // --- STUDENT CRUD ---
@@ -93,7 +128,7 @@ public class RegistrationSystem {
     // --- STUDENT REGISTER ---
     public String registerStudent(Student student, String sectionId) {
         if (student == null) {
-            return "Error: Please select or add a student first.";
+            return "Error: You must be logged in as a valid student.";
         }
         Section section = findSectionById(sectionId);
         if (section == null) {
@@ -138,7 +173,7 @@ public class RegistrationSystem {
     // --- STUDENT DROP + AUTOMATIC WAITLIST PROMOTION ---
     public String dropCourse(Student student, String sectionId) {
         if (student == null) {
-            return "Error: Please select a student first.";
+            return "Error: You must be logged in as a valid student.";
         }
         Section targetSection = findSectionById(sectionId);
         if (targetSection != null && currentDate.compareTo(targetSection.getDeadline()) > 0) {
